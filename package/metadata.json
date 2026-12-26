@@ -1,0 +1,18 @@
+{
+  "KPlugin": {
+    "Authors": [
+      {
+        "Email": "ekats@users.noreply.github.com",
+        "Name": "ekats"
+      }
+    ],
+    "Category": "Utilities",
+    "Description": "Panel-hosted script runner and toggle switches.",
+    "Icon": "system-run",
+    "Id": "com.github.ekats.scriptbar",
+    "Name": "Scriptbar",
+    "Version": "0.1.0"
+  },
+  "KPackageStructure": "Plasma/Applet",
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

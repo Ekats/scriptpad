@@ -1,0 +1,474 @@
+import QtQuick
+import QtQuick.Layouts
+import org.kde.plasma.plasmoid
+import org.kde.plasma.components as PlasmaComponents
+import org.kde.plasma.extras as PlasmaExtras
+import org.kde.plasma.plasma5support as P5Support
+import org.kde.kirigami as Kirigami
+import "utils.js" as Utils
+
+PlasmoidItem {
+    id: root
+
+    property int runCounter: 0
+    // source string -> { sid, kind: "run" | "status", stateIndex, gen }
+    property var pending: ({})
+    // sid -> generation of the latest status sweep; older results are dropped
+    property var checkGen: ({})
+    // sid -> { left, matches: { stateIndex: bool } } for the sweep in flight
+    property var checkAcc: ({})
+
+    preferredRepresentation: compactRepresentation
+
+    Plasmoid.icon: Plasmoid.configuration.iconName || "system-run"
+
+    toolTipMainText: "Scriptbar"
+    toolTipSubText: i18np("%1 script", "%1 scripts", scriptsModel.count)
+
+    ListModel {
+        id: scriptsModel
+    }
+
+    P5Support.DataSource {
+        id: executor
+        engine: "executable"
+        connectedSources: []
+
+        onNewData: function (sourceName, data) {
+            let info = root.pending[sourceName];
+            if (!info)
+                return;
+            disconnectSource(sourceName);
+            delete root.pending[sourceName];
+            root.handleResult(info, data["exit code"], String(data["stdout"] || ""), String(data["stderr"] || ""));
+        }
+    }
+
+    function indexOfId(sid) {
+        for (let i = 0; i < scriptsModel.count; i++) {
+            if (scriptsModel.get(i).sid === sid)
+                return i;
+        }
+        return -1;
+    }
+
+    function statesOf(i) {
+        try {
+            return JSON.parse(scriptsModel.get(i).statesJson);
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function exec(cmd, info) {
+        let source = cmd + " #sb" + (++runCounter);
+        pending[source] = info;
+        executor.connectSource(source);
+    }
+
+    function handleResult(info, exitCode, stdout, stderr) {
+        if (info.kind === "status") {
+            handleStatus(info, exitCode);
+            return;
+        }
+        let i = indexOfId(info.sid);
+        if (i < 0)
+            return;
+        scriptsModel.setProperty(i, "running", false);
+        scriptsModel.setProperty(i, "hasResult", true);
+        scriptsModel.setProperty(i, "ok", exitCode === 0);
+        scriptsModel.setProperty(i, "code", exitCode);
+        scriptsModel.setProperty(i, "output", (stdout + stderr).trim());
+        scriptsModel.setProperty(i, "time", Qt.formatTime(new Date(), "HH:mm:ss"));
+        if (scriptsModel.get(i).scriptType === "toggle") {
+            if (exitCode === 0)
+                scriptsModel.setProperty(i, "lastRunIndex", info.stateIndex);
+            checkStatus(i);
+        }
+    }
+
+    function handleStatus(info, exitCode) {
+        if (checkGen[info.sid] !== info.gen)
+            return;
+        let acc = checkAcc[info.sid];
+        acc.matches[info.stateIndex] = exitCode === 0;
+        if (--acc.left > 0)
+            return;
+        let i = indexOfId(info.sid);
+        if (i < 0)
+            return;
+        let found = -1;
+        for (let s = 0; s < statesOf(i).length; s++) {
+            if (acc.matches[s]) {
+                found = s;
+                break;
+            }
+        }
+        scriptsModel.setProperty(i, "activeState", found >= 0 ? found : scriptsModel.get(i).lastRunIndex);
+        scriptsModel.setProperty(i, "checking", false);
+    }
+
+    // Run every state's statusCommand concurrently; the first state (in list
+    // order) whose check exits 0 becomes the active one.
+    function checkStatus(i) {
+        let row = scriptsModel.get(i);
+        if (row.scriptType !== "toggle")
+            return;
+        let sid = row.sid;
+        let gen = (checkGen[sid] || 0) + 1;
+        checkGen[sid] = gen;
+        let states = statesOf(i);
+        let withCheck = [];
+        for (let s = 0; s < states.length; s++) {
+            if (states[s].statusCommand)
+                withCheck.push(s);
+        }
+        if (withCheck.length === 0) {
+            scriptsModel.setProperty(i, "activeState", row.lastRunIndex);
+            scriptsModel.setProperty(i, "checking", false);
+            return;
+        }
+        checkAcc[sid] = { left: withCheck.length, matches: {} };
+        scriptsModel.setProperty(i, "checking", true);
+        for (let k = 0; k < withCheck.length; k++)
+            exec(states[withCheck[k]].statusCommand, { sid: sid, kind: "status", stateIndex: withCheck[k], gen: gen });
+    }
+
+    function checkAllStatuses() {
+        for (let i = 0; i < scriptsModel.count; i++)
+            checkStatus(i);
+    }
+
+    // stateIndex: toggle state to run; -1 means "next after the active one"
+    // (or the first when unknown). Ignored for run scripts.
+    function activate(i, stateIndex) {
+        let row = scriptsModel.get(i);
+        if (row.running)
+            return;
+        let cmd;
+        let target = -1;
+        if (row.scriptType === "toggle") {
+            let states = statesOf(i);
+            if (states.length === 0)
+                return;
+            target = stateIndex >= 0 ? stateIndex : (row.activeState < 0 ? 0 : (row.activeState + 1) % states.length);
+            cmd = states[target] ? states[target].command : "";
+        } else {
+            cmd = row.command;
+        }
+        if (!cmd)
+            return;
+        scriptsModel.setProperty(i, "running", true);
+        scriptsModel.setProperty(i, "runningTarget", target);
+        exec(cmd, { sid: row.sid, kind: "run", stateIndex: target });
+    }
+
+    function cleanStates(raw) {
+        if (!Array.isArray(raw))
+            return [];
+        return raw.filter(function (s) {
+            return s && typeof s === "object";
+        }).map(function (s) {
+            return { name: String(s.name || ""), command: String(s.command || ""), statusCommand: String(s.statusCommand || "") };
+        });
+    }
+
+    // Rebuild from config, carrying over runtime state for ids that survive.
+    function rebuild() {
+        let old = {};
+        for (let i = 0; i < scriptsModel.count; i++) {
+            let r = scriptsModel.get(i);
+            old[r.sid] = {
+                running: r.running, runningTarget: r.runningTarget, activeState: r.activeState,
+                lastRunIndex: r.lastRunIndex, checking: r.checking, hasResult: r.hasResult,
+                ok: r.ok, code: r.code, output: r.output, time: r.time
+            };
+        }
+        let list = Utils.loadScripts(Plasmoid.configuration.scripts);
+        scriptsModel.clear();
+        for (let i = 0; i < list.length; i++) {
+            let e = list[i];
+            let isToggle = e.type === "toggle";
+            let states = isToggle ? cleanStates(e.states) : [];
+            let prev = old[String(e.id !== undefined ? e.id : i + 1)];
+            // Edits can shrink the state list under a preserved index
+            let clamp = function (n) {
+                return n < states.length ? n : -1;
+            };
+            scriptsModel.append({
+                sid: String(e.id !== undefined ? e.id : i + 1),
+                name: e.name || "",
+                iconName: e.icon || "system-run",
+                scriptType: isToggle ? "toggle" : "run",
+                command: e.command || "",
+                statesJson: JSON.stringify(states),
+                running: prev ? prev.running : false,
+                runningTarget: prev ? prev.runningTarget : -1,
+                activeState: prev ? clamp(prev.activeState) : -1,
+                lastRunIndex: prev ? clamp(prev.lastRunIndex) : -1,
+                checking: prev ? prev.checking : false,
+                hasResult: prev ? prev.hasResult : false,
+                ok: prev ? prev.ok : false,
+                code: prev ? prev.code : 0,
+                output: prev ? prev.output : "",
+                time: prev ? prev.time : ""
+            });
+        }
+        // Commands may have changed, so re-resolve every toggle
+        checkAllStatuses();
+    }
+
+    Connections {
+        target: Plasmoid.configuration
+        function onScriptsChanged() {
+            root.rebuild();
+        }
+    }
+
+    onExpandedChanged: function (expanded) {
+        if (expanded)
+            checkAllStatuses();
+    }
+
+    Component.onCompleted: rebuild()
+
+    fullRepresentation: ColumnLayout {
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 22
+        Layout.preferredHeight: Kirigami.Units.gridUnit * 18
+        spacing: 0
+
+        PlasmaExtras.PlasmoidHeading {
+            Layout.fillWidth: true
+
+            RowLayout {
+                anchors.fill: parent
+
+                Kirigami.Heading {
+                    Layout.fillWidth: true
+                    level: 3
+                    text: "Scriptbar"
+                }
+                PlasmaComponents.ToolButton {
+                    icon.name: "list-add"
+                    text: i18n("Add or edit scripts")
+                    display: PlasmaComponents.AbstractButton.IconOnly
+                    onClicked: Plasmoid.internalAction("configure").trigger()
+
+                    PlasmaComponents.ToolTip {
+                        text: parent.text
+                    }
+                }
+            }
+        }
+
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
+            ListView {
+                anchors.fill: parent
+                visible: scriptsModel.count > 0
+                clip: true
+                model: scriptsModel
+
+                delegate: PlasmaComponents.ItemDelegate {
+                    id: delegate
+
+                    required property int index
+                    required property string name
+                    required property string iconName
+                    required property string scriptType
+                    required property string statesJson
+                    required property bool running
+                    required property int runningTarget
+                    required property int activeState
+                    required property bool checking
+                    required property bool hasResult
+                    required property bool ok
+                    required property int code
+                    required property string output
+                    required property string time
+
+                    readonly property var stateList: JSON.parse(statesJson)
+                    readonly property bool isToggle: scriptType === "toggle"
+                    readonly property bool isSwitch: isToggle && stateList.length === 2
+
+                    width: ListView.view.width
+                    onClicked: root.activate(index, -1)
+
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.smallSpacing
+
+                        Item {
+                            Layout.preferredWidth: Kirigami.Units.iconSizes.medium
+                            Layout.preferredHeight: Kirigami.Units.iconSizes.medium
+
+                            Kirigami.Icon {
+                                anchors.fill: parent
+                                visible: delegate.isToggle || !delegate.running
+                                source: delegate.iconName
+                            }
+                            PlasmaComponents.BusyIndicator {
+                                anchors.fill: parent
+                                visible: !delegate.isToggle && delegate.running
+                                running: visible
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            PlasmaComponents.Label {
+                                Layout.fillWidth: true
+                                text: delegate.name
+                                elide: Text.ElideRight
+                            }
+                            PlasmaComponents.Label {
+                                Layout.fillWidth: true
+                                visible: delegate.running || delegate.hasResult
+                                font: Kirigami.Theme.smallFont
+                                elide: Text.ElideRight
+                                color: delegate.running ? Kirigami.Theme.textColor : (delegate.ok ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.negativeTextColor)
+                                text: delegate.running ? i18n("Running…") : (delegate.ok ? "✓" : "✗") + " exit " + delegate.code + " · " + delegate.time
+                            }
+                            PlasmaComponents.Label {
+                                Layout.fillWidth: true
+                                visible: !delegate.running && delegate.hasResult && delegate.output !== ""
+                                text: delegate.output
+                                font.family: Kirigami.Theme.fixedWidthFont.family
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize * 0.9
+                                wrapMode: Text.WrapAnywhere
+                                maximumLineCount: 4
+                                elide: Text.ElideRight
+
+                                HoverHandler {
+                                    id: outputHover
+                                }
+                                PlasmaComponents.ToolTip {
+                                    visible: outputHover.hovered
+                                    text: delegate.output
+                                }
+                            }
+                        }
+
+                        // Two-state toggle: plain switch with the current state's name
+                        RowLayout {
+                            visible: delegate.isSwitch
+                            spacing: Kirigami.Units.smallSpacing
+                            opacity: delegate.checking ? 0.5 : 1
+
+                            PlasmaComponents.Label {
+                                visible: delegate.activeState >= 0
+                                text: delegate.activeState >= 0 ? delegate.stateList[delegate.activeState].name : ""
+                                font: Kirigami.Theme.smallFont
+                            }
+                            PlasmaComponents.Switch {
+                                checked: delegate.activeState === 1
+                                enabled: !delegate.running && delegate.activeState >= 0
+                                onToggled: {
+                                    root.activate(delegate.index, -1);
+                                    checked = Qt.binding(function () {
+                                        return delegate.activeState === 1;
+                                    });
+                                }
+                            }
+                        }
+
+                        // Three or more states: chain of state nodes
+                        RowLayout {
+                            visible: delegate.isToggle && !delegate.isSwitch
+                            spacing: 0
+                            opacity: delegate.checking ? 0.5 : 1
+
+                            Repeater {
+                                model: delegate.stateList
+
+                                Item {
+                                    id: node
+
+                                    required property var modelData
+                                    required property int index
+
+                                    readonly property bool active: delegate.activeState === index
+                                    readonly property int dot: Kirigami.Units.iconSizes.small
+
+                                    implicitWidth: nodeRow.implicitWidth
+                                    implicitHeight: nodeRow.implicitHeight
+
+                                    RowLayout {
+                                    id: nodeRow
+                                    anchors.fill: parent
+                                    spacing: 0
+
+                                    // Connector to the previous node, aligned with the dots
+                                    Rectangle {
+                                        visible: node.index > 0
+                                        Layout.alignment: Qt.AlignTop
+                                        Layout.topMargin: (node.dot - height) / 2
+                                        Layout.preferredWidth: Kirigami.Units.smallSpacing * 2
+                                        Layout.preferredHeight: 2
+                                        color: Kirigami.Theme.highlightColor
+                                        opacity: 0.5
+                                    }
+
+                                    ColumnLayout {
+                                        spacing: 0
+
+                                        Rectangle {
+                                            Layout.alignment: Qt.AlignHCenter
+                                            Layout.preferredWidth: node.dot
+                                            Layout.preferredHeight: node.dot
+                                            radius: width / 2
+                                            color: node.active ? Kirigami.Theme.highlightColor : "transparent"
+                                            border.width: 2
+                                            border.color: Kirigami.Theme.highlightColor
+
+                                            PlasmaComponents.BusyIndicator {
+                                                anchors.fill: parent
+                                                visible: delegate.running && delegate.runningTarget === node.index
+                                                running: visible
+                                            }
+                                        }
+                                        PlasmaComponents.Label {
+                                            Layout.alignment: Qt.AlignHCenter
+                                            text: node.modelData.name
+                                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                            font.bold: node.active
+                                        }
+                                    }
+
+                                    }
+
+                                    // Clicking a node runs that state directly
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        enabled: !delegate.running
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.activate(delegate.index, node.index)
+                                    }
+                                }
+                            }
+                        }
+
+                        Kirigami.Icon {
+                            visible: !delegate.isToggle
+                            Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                            Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                            source: "media-playback-start"
+                        }
+                    }
+                }
+            }
+
+            PlasmaExtras.PlaceholderMessage {
+                anchors.centerIn: parent
+                width: parent.width - Kirigami.Units.gridUnit * 4
+                visible: scriptsModel.count === 0
+                text: i18n("No scripts")
+                iconName: "system-run"
+                helpfulAction: Plasmoid.internalAction("configure")
+            }
+        }
+    }
+}
