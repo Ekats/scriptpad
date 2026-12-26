@@ -17,7 +17,13 @@ command. Pure QML, no C++ plugin.
 ```
 
 This installs (or upgrades) the plasmoid and restarts plasmashell. Then add
-"Scriptbar" from the widget picker.
+"Scriptbar" from the widget picker. Run it as your normal user, not with sudo.
+
+## Uninstall
+
+```
+./uninstall.sh
+```
 
 ## Script configuration
 
