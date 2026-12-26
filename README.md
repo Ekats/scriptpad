@@ -1,8 +1,9 @@
 # Scriptbar
 
 KDE Plasma 6 plasmoid that lists your shell scripts in a popup. Each entry is
-either a one-shot **run** button or a **toggle** switch backed by a status
-command. Pure QML, no C++ plugin.
+a one-shot **run** button, a **toggle** switch backed by a status command, or a
+long-running **process** that a switch starts and stops with ^C. Pure QML, no
+C++ plugin.
 
 ## Dependencies
 
@@ -32,12 +33,18 @@ Open the widget settings (or the "+" button in the popup). Fields per script:
 | Field | Applies to | Meaning |
 |-------|-----------|---------|
 | Name, Icon | all | Row label and icon |
-| Type | all | `Run` or `Toggle` |
-| Command | run | Shell command; "Browse…" inserts a script path |
+| Type | all | `Run`, `Toggle` or `Process` |
+| Command | run, process | Shell command; "Browse…" inserts a script path |
 | States | toggle | Two or more nodes, each with a name, a command that switches to it, and an optional status check (exit 0 = this state is active) |
 
 A toggle's current state is the first state whose status check exits 0; clicking
 the row runs the next state, clicking a node runs that state directly.
+
+A process runs in its own process group (`setsid`) with its group id in
+`$XDG_RUNTIME_DIR/scriptbar/<id>.pid`. Switching it off sends SIGINT (^C) to
+the whole group; there is no escalation to SIGKILL, so a process that ignores
+^C keeps running. A process that outlived a plasmashell restart is detected
+through the pidfile and shown as running (its output is no longer available).
 
 Scripts are stored as JSON in the `scripts` config key. With no config yet, a
 Sunshine (systemd user service) Off/On toggle is provided as an example.

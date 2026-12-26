@@ -211,14 +211,14 @@ KCM.SimpleKCM {
                                 text: i18n("Type:")
                             }
                             QQC2.ComboBox {
-                                model: [i18n("Run"), i18n("Toggle")]
-                                currentIndex: card.isToggle ? 1 : 0
+                                model: [i18n("Run"), i18n("Toggle"), i18n("Process")]
+                                currentIndex: card.isToggle ? 1 : (card.modelData.type === "process" ? 2 : 0)
                                 onActivated: function (i) {
-                                    configRoot.setType(card.index, i === 1 ? "toggle" : "run");
+                                    configRoot.setType(card.index, ["run", "toggle", "process"][i]);
                                 }
                             }
 
-                            // Run
+                            // Run / Process
                             QQC2.Label {
                                 visible: !card.isToggle
                                 text: i18n("Command:")

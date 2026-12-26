@@ -11,7 +11,7 @@ PlasmoidItem {
     id: root
 
     property int runCounter: 0
-    // source string -> { sid, kind: "run" | "status", stateIndex, gen }
+    // source string -> { sid, kind: "run" | "status" | "signal" | "alive", stateIndex, gen }
     property var pending: ({})
     // sid -> generation of the latest status sweep; older results are dropped
     property var checkGen: ({})
@@ -71,15 +71,40 @@ PlasmoidItem {
             handleStatus(info, exitCode);
             return;
         }
+        if (info.kind === "alive") {
+            handleAlive(info, exitCode);
+            return;
+        }
         let i = indexOfId(info.sid);
         if (i < 0)
             return;
+        let now = Qt.formatTime(new Date(), "HH:mm:ss");
+        if (info.kind === "signal") {
+            // ^C is silent on success; a failure is shown and clears "stopping"
+            if (exitCode === 0)
+                return;
+            scriptsModel.setProperty(i, "stopping", false);
+            scriptsModel.setProperty(i, "hasResult", true);
+            scriptsModel.setProperty(i, "ok", false);
+            scriptsModel.setProperty(i, "stopped", false);
+            scriptsModel.setProperty(i, "code", exitCode);
+            scriptsModel.setProperty(i, "output", i18n("^C failed: ") + (stdout + stderr).trim());
+            scriptsModel.setProperty(i, "time", now);
+            if (scriptsModel.get(i).detached)
+                checkAlive(i);
+            return;
+        }
+        let wasStopping = scriptsModel.get(i).stopping;
+        checkGen[info.sid] = (checkGen[info.sid] || 0) + 1;
         scriptsModel.setProperty(i, "running", false);
+        scriptsModel.setProperty(i, "stopping", false);
+        scriptsModel.setProperty(i, "detached", false);
         scriptsModel.setProperty(i, "hasResult", true);
+        scriptsModel.setProperty(i, "stopped", wasStopping && (exitCode === 130 || exitCode === 0));
         scriptsModel.setProperty(i, "ok", exitCode === 0);
         scriptsModel.setProperty(i, "code", exitCode);
         scriptsModel.setProperty(i, "output", (stdout + stderr).trim());
-        scriptsModel.setProperty(i, "time", Qt.formatTime(new Date(), "HH:mm:ss"));
+        scriptsModel.setProperty(i, "time", now);
         if (scriptsModel.get(i).scriptType === "toggle") {
             if (exitCode === 0)
                 scriptsModel.setProperty(i, "lastRunIndex", info.stateIndex);
@@ -134,15 +159,99 @@ PlasmoidItem {
             exec(states[withCheck[k]].statusCommand, { sid: sid, kind: "status", stateIndex: withCheck[k], gen: gen });
     }
 
+    // Is a process script's group still alive? Only meaningful when no start
+    // source is pending, i.e. to find processes that outlived a plasmashell
+    // restart (or to confirm that a detached one has stopped).
+    function checkAlive(i) {
+        let row = scriptsModel.get(i);
+        if (row.scriptType !== "process" || (row.running && !row.detached))
+            return;
+        let gen = (checkGen[row.sid] || 0) + 1;
+        checkGen[row.sid] = gen;
+        if (!row.running)
+            scriptsModel.setProperty(i, "checking", true);
+        exec(Utils.processAliveCommand(row.sid), { sid: row.sid, kind: "alive", gen: gen });
+    }
+
+    function handleAlive(info, exitCode) {
+        if (checkGen[info.sid] !== info.gen)
+            return;
+        let i = indexOfId(info.sid);
+        if (i < 0)
+            return;
+        scriptsModel.setProperty(i, "checking", false);
+        let row = scriptsModel.get(i);
+        if (exitCode === 0) {
+            if (!row.running) {
+                scriptsModel.setProperty(i, "running", true);
+                scriptsModel.setProperty(i, "detached", true);
+            }
+        } else if (row.running && row.detached) {
+            scriptsModel.setProperty(i, "running", false);
+            scriptsModel.setProperty(i, "detached", false);
+            scriptsModel.setProperty(i, "hasResult", row.stopping);
+            scriptsModel.setProperty(i, "stopped", row.stopping);
+            scriptsModel.setProperty(i, "ok", false);
+            scriptsModel.setProperty(i, "code", -1);
+            scriptsModel.setProperty(i, "output", "");
+            scriptsModel.setProperty(i, "time", Qt.formatTime(new Date(), "HH:mm:ss"));
+            scriptsModel.setProperty(i, "stopping", false);
+        }
+    }
+
     function checkAllStatuses() {
-        for (let i = 0; i < scriptsModel.count; i++)
+        for (let i = 0; i < scriptsModel.count; i++) {
             checkStatus(i);
+            checkAlive(i);
+        }
+    }
+
+    // Detached processes never return a start source, so after ^C look again
+    Timer {
+        id: aliveRecheck
+        property var sids: []
+        interval: 1000
+        onTriggered: {
+            let list = sids;
+            sids = [];
+            for (let k = 0; k < list.length; k++) {
+                let i = root.indexOfId(list[k]);
+                if (i >= 0)
+                    root.checkAlive(i);
+            }
+        }
+    }
+
+    function interrupt(i) {
+        let row = scriptsModel.get(i);
+        scriptsModel.setProperty(i, "stopping", true);
+        exec(Utils.processStopCommand(row.sid), { sid: row.sid, kind: "signal" });
+        if (row.detached) {
+            aliveRecheck.sids = aliveRecheck.sids.concat([row.sid]);
+            aliveRecheck.restart();
+        }
     }
 
     // stateIndex: toggle state to run; -1 means "next after the active one"
     // (or the first when unknown). Ignored for run scripts.
     function activate(i, stateIndex) {
         let row = scriptsModel.get(i);
+        if (row.scriptType === "process") {
+            if (row.running) {
+                interrupt(i);
+            } else if (!row.checking && row.command) {
+                // Invalidate any liveness check still in flight
+                checkGen[row.sid] = (checkGen[row.sid] || 0) + 1;
+                scriptsModel.setProperty(i, "running", true);
+                scriptsModel.setProperty(i, "stopping", false);
+                scriptsModel.setProperty(i, "detached", false);
+                scriptsModel.setProperty(i, "stopped", false);
+                scriptsModel.setProperty(i, "hasResult", false);
+                scriptsModel.setProperty(i, "startedAt", Qt.formatTime(new Date(), "HH:mm:ss"));
+                exec(Utils.processStartCommand(row.sid, row.command), { sid: row.sid, kind: "run", stateIndex: -1 });
+            }
+            return;
+        }
         if (row.running)
             return;
         let cmd;
@@ -181,7 +290,8 @@ PlasmoidItem {
             old[r.sid] = {
                 running: r.running, runningTarget: r.runningTarget, activeState: r.activeState,
                 lastRunIndex: r.lastRunIndex, checking: r.checking, hasResult: r.hasResult,
-                ok: r.ok, code: r.code, output: r.output, time: r.time
+                ok: r.ok, code: r.code, output: r.output, time: r.time,
+                stopping: r.stopping, detached: r.detached, stopped: r.stopped, startedAt: r.startedAt
             };
         }
         let list = Utils.loadScripts(Plasmoid.configuration.scripts);
@@ -199,7 +309,7 @@ PlasmoidItem {
                 sid: String(e.id !== undefined ? e.id : i + 1),
                 name: e.name || "",
                 iconName: e.icon || "system-run",
-                scriptType: isToggle ? "toggle" : "run",
+                scriptType: isToggle ? "toggle" : (e.type === "process" ? "process" : "run"),
                 command: e.command || "",
                 statesJson: JSON.stringify(states),
                 running: prev ? prev.running : false,
@@ -211,7 +321,11 @@ PlasmoidItem {
                 ok: prev ? prev.ok : false,
                 code: prev ? prev.code : 0,
                 output: prev ? prev.output : "",
-                time: prev ? prev.time : ""
+                time: prev ? prev.time : "",
+                stopping: prev ? prev.stopping : false,
+                detached: prev ? prev.detached : false,
+                stopped: prev ? prev.stopped : false,
+                startedAt: prev ? prev.startedAt : ""
             });
         }
         // Commands may have changed, so re-resolve every toggle
@@ -288,10 +402,25 @@ PlasmoidItem {
                     required property int code
                     required property string output
                     required property string time
+                    required property bool stopping
+                    required property bool detached
+                    required property bool stopped
+                    required property string startedAt
 
                     readonly property var stateList: JSON.parse(statesJson)
                     readonly property bool isToggle: scriptType === "toggle"
                     readonly property bool isSwitch: isToggle && stateList.length === 2
+                    readonly property bool isProcess: scriptType === "process"
+                    readonly property string statusText: {
+                        if (running) {
+                            if (!isProcess)
+                                return i18n("Running…");
+                            return detached ? i18n("Running (started before restart, output unavailable)") : i18n("Running since %1", startedAt);
+                        }
+                        if (stopped)
+                            return "■ " + i18n("stopped") + (code >= 0 ? " · exit " + code : "") + " · " + time;
+                        return (ok ? "✓" : "✗") + " exit " + code + " · " + time;
+                    }
 
                     width: ListView.view.width
                     onClicked: root.activate(index, -1)
@@ -305,12 +434,12 @@ PlasmoidItem {
 
                             Kirigami.Icon {
                                 anchors.fill: parent
-                                visible: delegate.isToggle || !delegate.running
+                                visible: delegate.isToggle || delegate.isProcess || !delegate.running
                                 source: delegate.iconName
                             }
                             PlasmaComponents.BusyIndicator {
                                 anchors.fill: parent
-                                visible: !delegate.isToggle && delegate.running
+                                visible: !delegate.isToggle && !delegate.isProcess && delegate.running
                                 running: visible
                             }
                         }
@@ -329,13 +458,14 @@ PlasmoidItem {
                                 visible: delegate.running || delegate.hasResult
                                 font: Kirigami.Theme.smallFont
                                 elide: Text.ElideRight
-                                color: delegate.running ? Kirigami.Theme.textColor : (delegate.ok ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.negativeTextColor)
-                                text: delegate.running ? i18n("Running…") : (delegate.ok ? "✓" : "✗") + " exit " + delegate.code + " · " + delegate.time
+                                color: delegate.running ? Kirigami.Theme.textColor : (delegate.stopped ? Kirigami.Theme.disabledTextColor : (delegate.ok ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.negativeTextColor))
+                                text: delegate.statusText
                             }
                             PlasmaComponents.Label {
                                 Layout.fillWidth: true
-                                visible: !delegate.running && delegate.hasResult && delegate.output !== ""
-                                text: delegate.output
+                                // Process rows can show a failed ^C while still running
+                                visible: (!delegate.running || delegate.isProcess) && delegate.hasResult && delegate.output !== ""
+                                text: delegate.isProcess ? Utils.tailLines(delegate.output, 4) : delegate.output
                                 font.family: Kirigami.Theme.fixedWidthFont.family
                                 font.pointSize: Kirigami.Theme.smallFont.pointSize * 0.9
                                 wrapMode: Text.WrapAnywhere
@@ -370,6 +500,28 @@ PlasmoidItem {
                                     root.activate(delegate.index, -1);
                                     checked = Qt.binding(function () {
                                         return delegate.activeState === 1;
+                                    });
+                                }
+                            }
+                        }
+
+                        // Process: switch is on while running; flipping it sends ^C
+                        RowLayout {
+                            visible: delegate.isProcess
+                            spacing: Kirigami.Units.smallSpacing
+                            opacity: delegate.checking ? 0.5 : 1
+
+                            PlasmaComponents.Label {
+                                text: delegate.stopping ? i18n("Stopping…") : (delegate.running ? i18n("Running") : i18n("Stopped"))
+                                font: Kirigami.Theme.smallFont
+                            }
+                            PlasmaComponents.Switch {
+                                checked: delegate.running
+                                enabled: !delegate.checking
+                                onToggled: {
+                                    root.activate(delegate.index, -1);
+                                    checked = Qt.binding(function () {
+                                        return delegate.running;
                                     });
                                 }
                             }
@@ -452,7 +604,7 @@ PlasmoidItem {
                         }
 
                         Kirigami.Icon {
-                            visible: !delegate.isToggle
+                            visible: !delegate.isToggle && !delegate.isProcess
                             Layout.preferredWidth: Kirigami.Units.iconSizes.small
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small
                             source: "media-playback-start"
