@@ -1,6 +1,13 @@
 #!/bin/bash
 set -e
 
+# The plasmoid lives in the user's home and plasmashell runs as the user;
+# under sudo both would target root instead.
+if [ "$EUID" -eq 0 ]; then
+    echo "error: run ./install.sh as your normal user, not with sudo" >&2
+    exit 1
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PACKAGE_DIR="$SCRIPT_DIR/package"
 PLASMOID_ID="com.github.ekats.scriptbar"
