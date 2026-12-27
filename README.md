@@ -2,84 +2,108 @@
 
 ![Scriptpad](assets/screenshot.png)
 
-KDE Plasma 6 plasmoid that lists your shell scripts in a popup. Each entry is
-a one-shot **run** button, a **toggle** switch backed by a status command, or a
-long-running **process** that a switch starts and stops with ^C. Pure QML, no
-C++ plugin.
+Your shell scripts, one click away in the Plasma panel.
 
-## Dependencies
+Scriptpad is a KDE Plasma 6 widget that keeps a list of commands in a popup.
+Click one to run it, and you'll see whether it worked, its exit code and its output.
 
-### Runtime
-
-- KDE Plasma 6 (6.0+)
-- `plasma5support` (provides the `executable` data engine used to run commands)
-- `kpackagetool6` (to install)
-- For **process** scripts: `setsid` (util-linux) and coreutils 9.0+ (for
-  `env --default-signal`)
-- Optional: `ksshaskpass`, so `sudo` in a script can ask for a password
-
-### Build
-
-- `zip`, only for `build.sh` (making a `.plasmoid`); `install.sh` needs nothing
-  beyond `kpackagetool6`
+- **Run**: a button for one-off commands, like updating the system or clearing a cache.
+- **Toggle**: a switch for things that are on or off, like a service or a VPN. It
+  checks the current state every time you open the popup. Toggles can have more than two states.
+- **Process**: a switch for long-running commands, like an emulator or a dev server.
+  Switching it off stops the command the same way Ctrl+C does in a terminal.
 
 ## Install
 
+**From Plasma:** right-click the panel → *Add or Manage Widgets* → *Get New
+Widgets* → *Download New Plasma Widgets*, then search for "Scriptpad".
+
+**From source:**
+
 ```
+git clone https://github.com/Ekats/scriptpad.git
+cd scriptpad
 ./install.sh
 ```
 
-This installs (or upgrades) the plasmoid and restarts plasmashell. Then add
-"Scriptpad" from the widget picker. Run it as your normal user, not with sudo.
+Run it as your normal user, not with `sudo`. It restarts the Plasma shell, so your
+panel disappears for a moment. Then right-click the panel → *Add or Manage
+Widgets*, search for "Scriptpad" and add it.
 
-## Build a .plasmoid
+To make a `.plasmoid` file you can install on another machine (needs `zip`):
 
 ```
 ./build.sh
 ```
 
-Writes `scriptpad-<version>.plasmoid`, the file to upload to the KDE Store or
-install with `kpackagetool6 -t Plasma/Applet -i scriptpad-<version>.plasmoid`.
+## Requirements
 
-## Uninstall
+- KDE Plasma 6
+- `plasma5support` (most Plasma 6 installs already have it)
+- For **Process** scripts: `setsid` (from util-linux) and coreutils 9.0 or newer.
+  Current distros have both.
+- Optional: `ksshaskpass`, so scripts that use `sudo` can ask for your password
 
-```
-./uninstall.sh
-```
+## Adding scripts
 
-## Script configuration
+Click **+** in the popup, or right-click the widget → *Configure Scriptpad*.
+Give the script a name, an icon and a type, then the command. **Browse…** picks
+an existing script file.
 
-Open the widget settings (or the "+" button in the popup). Fields per script:
+### Run
 
-| Field | Applies to | Meaning |
-|-------|-----------|---------|
-| Name, Icon | all | Row label and icon |
-| Type | all | `Run`, `Toggle` or `Process` |
-| Command | run, process | Shell command; "Browse…" inserts a script path |
-| States | toggle | Two or more nodes, each with a name, a command that switches to it, and an optional status check (exit 0 = this state is active) |
+The command runs when you click the row. A spinner shows while it runs. When it
+finishes you'll see ✓ or ✗, the exit code, the time, and the last lines of its output.
+Hover over the output to see all of it.
 
-A toggle's current state is the first state whose status check exits 0; clicking
-the row runs the next state, clicking a node runs that state directly.
+### Toggle
 
-A process runs in its own process group (`setsid`) with its group id in
-`$XDG_RUNTIME_DIR/scriptpad/<id>.pid`. Switching it off sends SIGINT (^C) to
-the whole group; there is no escalation to SIGKILL, so a process that ignores
-^C keeps running. A process that outlived a plasmashell restart is detected
-through the pidfile and shown as running (its output is no longer available).
+A toggle is a list of states. Each state has:
 
-Commands run without a terminal. So that `sudo` can still ask for a password,
-Scriptpad sets `SUDO_ASKPASS` to `ksshaskpass` (KDE's password dialog) when it is
-installed and you haven't set `SUDO_ASKPASS` yourself.
+- a **command** that switches to that state
+- an optional **status check**: a command that succeeds (exit code 0) when that state is active
 
-Scripts are stored as JSON in the `scripts` config key. The widget starts
-empty; use "+" to add your first script.
+When you open the popup, Scriptpad runs the status checks, and the first state whose
+check succeeds is shown as active. Clicking the row moves to the next state. A
+toggle with two states shows as a normal switch. With three or more, each state is a
+dot you can click to jump straight to it.
 
-### Example: toggle a systemd user service
+Example: a systemd user service. Replace `myservice` with the service's name.
 
 | State | Command | Status check |
 |-------|---------|--------------|
 | Off | `systemctl --user stop myservice` | `! systemctl --user is-active --quiet myservice` |
 | On | `systemctl --user start myservice` | `systemctl --user is-active --quiet myservice` |
+
+### Process
+
+Switch it on to start the command and it keeps running in the background, even if
+you close the popup. Switch it off to stop it with Ctrl+C. Its output appears after
+it stops.
+
+If the Plasma shell restarts while a process is running, the process keeps going,
+and Scriptpad still shows it as running so you can stop it. Its output from before the
+restart is lost, though.
+
+## Tips
+
+- **sudo works.** Commands don't run in a terminal, so Scriptpad lets `sudo` ask
+  for your password in a KDE dialog. This needs `ksshaskpass`.
+- **"command not found"?** The widget doesn't always have the same `PATH` as your
+  terminal. Use the full path, e.g. `~/.local/bin/mytool`.
+- **Interactive commands won't work.** Anything that waits for you to type,
+  besides `sudo`'s password, will hang. Give it the input with flags (`--yes`, `-y`)
+  instead.
+- **A process that ignores Ctrl+C** keeps running when you switch it off. Make
+  sure your script exits on Ctrl+C.
+
+## Uninstall
+
+Remove the widget from your panel. If you installed from source, also run:
+
+```
+./uninstall.sh
+```
 
 ## License
 
