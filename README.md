@@ -12,6 +12,9 @@ C++ plugin.
 - KDE Plasma 6 (6.0+)
 - `plasma5support` (provides the `executable` data engine used to run commands)
 - `kpackagetool6` (to install)
+- For **process** scripts: `setsid` (util-linux) and coreutils 9.0+ (for
+  `env --default-signal`)
+- Optional: `ksshaskpass`, so `sudo` in a script can ask for a password
 
 ## Install
 
@@ -21,6 +24,15 @@ C++ plugin.
 
 This installs (or upgrades) the plasmoid and restarts plasmashell. Then add
 "Scriptpad" from the widget picker. Run it as your normal user, not with sudo.
+
+## Build a .plasmoid
+
+```
+./build.sh
+```
+
+Writes `scriptpad-<version>.plasmoid`, the file to upload to the KDE Store or
+install with `kpackagetool6 -t Plasma/Applet -i scriptpad-<version>.plasmoid`.
 
 ## Uninstall
 

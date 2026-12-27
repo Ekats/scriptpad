@@ -10,3 +10,4 @@
 .mco.db-wal
 .mco.db-shm
 .mcp.json
+*.plasmoid
