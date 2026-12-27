@@ -15,11 +15,7 @@ KCM.SimpleKCM {
     property var scriptList: []
 
     Component.onCompleted: {
-        scriptList = Utils.loadScripts(cfg_scripts);
-        if (!cfg_scripts) {
-            saveList();
-            return;
-        }
+        scriptList = Utils.parseScriptList(cfg_scripts);
         // Entries without ids cannot keep runtime state across edits.
         let missing = false;
         for (let i = 0; i < scriptList.length; i++) {

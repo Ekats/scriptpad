@@ -294,7 +294,7 @@ PlasmoidItem {
                 stopping: r.stopping, detached: r.detached, stopped: r.stopped, startedAt: r.startedAt
             };
         }
-        let list = Utils.loadScripts(Plasmoid.configuration.scripts);
+        let list = Utils.parseScriptList(Plasmoid.configuration.scripts);
         scriptsModel.clear();
         for (let i = 0; i < list.length; i++) {
             let e = list[i];

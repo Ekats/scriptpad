@@ -12,29 +12,6 @@ function parseScriptList(raw) {
     }
 }
 
-function defaultScripts() {
-    return [
-        {
-            id: "1",
-            name: "Sunshine",
-            icon: "video-display",
-            type: "toggle",
-            states: [
-                {
-                    name: "Off",
-                    command: "systemctl --user stop app-dev.lizardbyte.app.Sunshine",
-                    statusCommand: "! systemctl --user is-active --quiet app-dev.lizardbyte.app.Sunshine"
-                },
-                {
-                    name: "On",
-                    command: "systemctl --user start app-dev.lizardbyte.app.Sunshine",
-                    statusCommand: "systemctl --user is-active --quiet app-dev.lizardbyte.app.Sunshine"
-                }
-            ]
-        }
-    ]
-}
-
 function shellQuote(s) {
     return "'" + s.replace(/'/g, "'\\''") + "'"
 }
@@ -72,10 +49,4 @@ function processAliveCommand(id) {
 function tailLines(text, n) {
     let lines = text.split("\n")
     return lines.length > n ? lines.slice(-n).join("\n") : text
-}
-
-// An unset config means "first run" and gets the default entry; an explicit
-// "[]" is a user who deleted everything and must stay empty.
-function loadScripts(raw) {
-    return raw ? parseScriptList(raw) : defaultScripts()
 }

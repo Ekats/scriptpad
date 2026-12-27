@@ -46,5 +46,12 @@ the whole group; there is no escalation to SIGKILL, so a process that ignores
 ^C keeps running. A process that outlived a plasmashell restart is detected
 through the pidfile and shown as running (its output is no longer available).
 
-Scripts are stored as JSON in the `scripts` config key. With no config yet, a
-Sunshine (systemd user service) Off/On toggle is provided as an example.
+Scripts are stored as JSON in the `scripts` config key. The widget starts
+empty; use "+" to add your first script.
+
+### Example: toggle a systemd user service
+
+| State | Command | Status check |
+|-------|---------|--------------|
+| Off | `systemctl --user stop myservice` | `! systemctl --user is-active --quiet myservice` |
+| On | `systemctl --user start myservice` | `systemctl --user is-active --quiet myservice` |
