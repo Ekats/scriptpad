@@ -9,12 +9,19 @@ C++ plugin.
 
 ## Dependencies
 
+### Runtime
+
 - KDE Plasma 6 (6.0+)
 - `plasma5support` (provides the `executable` data engine used to run commands)
 - `kpackagetool6` (to install)
 - For **process** scripts: `setsid` (util-linux) and coreutils 9.0+ (for
   `env --default-signal`)
 - Optional: `ksshaskpass`, so `sudo` in a script can ask for a password
+
+### Build
+
+- `zip`, only for `build.sh` (making a `.plasmoid`); `install.sh` needs nothing
+  beyond `kpackagetool6`
 
 ## Install
 
