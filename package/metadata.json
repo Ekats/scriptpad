@@ -10,8 +10,10 @@
     "Description": "Panel-hosted script runner and toggle switches.",
     "Icon": "system-run",
     "Id": "com.github.ekats.scriptpad",
+    "License": "AGPL-3.0-or-later",
     "Name": "Scriptpad",
-    "Version": "0.1.0"
+    "Version": "0.1.0",
+    "Website": "https://github.com/Ekats/scriptpad"
   },
   "KPackageStructure": "Plasma/Applet",
   "X-Plasma-API-Minimum-Version": "6.0"

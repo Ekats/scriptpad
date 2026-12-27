@@ -55,3 +55,7 @@ empty; use "+" to add your first script.
 |-------|---------|--------------|
 | Off | `systemctl --user stop myservice` | `! systemctl --user is-active --quiet myservice` |
 | On | `systemctl --user start myservice` | `systemctl --user is-active --quiet myservice` |
+
+## License
+
+AGPL-3.0-or-later. See [LICENSE](LICENSE).
