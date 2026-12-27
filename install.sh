@@ -10,7 +10,7 @@ fi
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PACKAGE_DIR="$SCRIPT_DIR/package"
-PLASMOID_ID="com.github.ekats.scriptbar"
+PLASMOID_ID="com.github.ekats.scriptpad"
 
 echo "==> Installing plasmoid..."
 if [ -d "$HOME/.local/share/plasma/plasmoids/$PLASMOID_ID" ]; then
@@ -33,4 +33,4 @@ fi
 sleep 0.5
 systemctl --user start plasma-plasmashell.service
 
-echo "==> Done. Add 'Scriptbar' from the widget picker."
+echo "==> Done. Add 'Scriptpad' from the widget picker."

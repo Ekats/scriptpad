@@ -22,7 +22,7 @@ PlasmoidItem {
 
     Plasmoid.icon: Plasmoid.configuration.iconName || "system-run"
 
-    toolTipMainText: "Scriptbar"
+    toolTipMainText: "Scriptpad"
     toolTipSubText: i18np("%1 script", "%1 scripts", scriptsModel.count)
 
     ListModel {
@@ -360,7 +360,7 @@ PlasmoidItem {
                 Kirigami.Heading {
                     Layout.fillWidth: true
                     level: 3
-                    text: "Scriptbar"
+                    text: "Scriptpad"
                 }
                 PlasmaComponents.ToolButton {
                     icon.name: "list-add"

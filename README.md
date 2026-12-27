@@ -1,4 +1,4 @@
-# Scriptbar
+# Scriptpad
 
 KDE Plasma 6 plasmoid that lists your shell scripts in a popup. Each entry is
 a one-shot **run** button, a **toggle** switch backed by a status command, or a
@@ -18,7 +18,7 @@ C++ plugin.
 ```
 
 This installs (or upgrades) the plasmoid and restarts plasmashell. Then add
-"Scriptbar" from the widget picker. Run it as your normal user, not with sudo.
+"Scriptpad" from the widget picker. Run it as your normal user, not with sudo.
 
 ## Uninstall
 
@@ -41,7 +41,7 @@ A toggle's current state is the first state whose status check exits 0; clicking
 the row runs the next state, clicking a node runs that state directly.
 
 A process runs in its own process group (`setsid`) with its group id in
-`$XDG_RUNTIME_DIR/scriptbar/<id>.pid`. Switching it off sends SIGINT (^C) to
+`$XDG_RUNTIME_DIR/scriptpad/<id>.pid`. Switching it off sends SIGINT (^C) to
 the whole group; there is no escalation to SIGKILL, so a process that ignores
 ^C keeps running. A process that outlived a plasmashell restart is detected
 through the pidfile and shown as running (its output is no longer available).

@@ -9,8 +9,8 @@
     "Category": "Utilities",
     "Description": "Panel-hosted script runner and toggle switches.",
     "Icon": "system-run",
-    "Id": "com.github.ekats.scriptbar",
-    "Name": "Scriptbar",
+    "Id": "com.github.ekats.scriptpad",
+    "Name": "Scriptpad",
     "Version": "0.1.0"
   },
   "KPackageStructure": "Plasma/Applet",

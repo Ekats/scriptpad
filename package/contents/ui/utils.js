@@ -7,7 +7,7 @@ function parseScriptList(raw) {
             return entry && typeof entry === "object"
         })
     } catch (e) {
-        console.warn("Scriptbar: corrupted scripts config, resetting:", e)
+        console.warn("Scriptpad: corrupted scripts config, resetting:", e)
         return []
     }
 }
@@ -44,7 +44,7 @@ function pidFile(id) {
     return '"' + RUN_DIR + '/' + safeId(id) + '.pid"'
 }
 
-var RUN_DIR = '${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/scriptbar'
+var RUN_DIR = '${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/scriptpad'
 
 function safeId(id) {
     return String(id).replace(/[^\w.-]/g, "_")
