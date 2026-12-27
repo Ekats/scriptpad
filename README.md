@@ -38,6 +38,7 @@ Tips:
 - `sudo` asks for your password in a dialog (needs `ksshaskpass`).
 - "command not found"? Use the full path, e.g. `~/.local/bin/tool`.
 - Commands that wait for input will hang, so pass `--yes`-style flags instead.
+  Click a stuck script again to stop it.
 
 ## License
 

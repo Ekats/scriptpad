@@ -159,12 +159,12 @@ PlasmoidItem {
             exec(states[withCheck[k]].statusCommand, { sid: sid, kind: "status", stateIndex: withCheck[k], gen: gen });
     }
 
-    // Is a process script's group still alive? Only meaningful when no start
-    // source is pending, i.e. to find processes that outlived a plasmashell
-    // restart (or to confirm that a detached one has stopped).
+    // Is a process or run script's group still alive? Only meaningful when no
+    // start source is pending, i.e. to find processes that outlived a
+    // plasmashell restart (or to confirm that a detached one has stopped).
     function checkAlive(i) {
         let row = scriptsModel.get(i);
-        if (row.scriptType !== "process" || (row.running && !row.detached))
+        if (row.scriptType === "toggle" || (row.running && !row.detached))
             return;
         let gen = (checkGen[row.sid] || 0) + 1;
         checkGen[row.sid] = gen;
@@ -236,7 +236,9 @@ PlasmoidItem {
     // (or the first when unknown). Ignored for run scripts.
     function activate(i, stateIndex) {
         let row = scriptsModel.get(i);
-        if (row.scriptType === "process") {
+        // Run scripts start like processes so that a stuck one can be stopped
+        // with ^C by clicking it again.
+        if (row.scriptType === "process" || row.scriptType === "run") {
             if (row.running) {
                 interrupt(i);
             } else if (!row.checking && row.command) {
@@ -413,9 +415,13 @@ PlasmoidItem {
                     readonly property bool isProcess: scriptType === "process"
                     readonly property string statusText: {
                         if (running) {
+                            if (detached)
+                                return i18n("Running (started before restart, output unavailable)");
+                            if (stopping)
+                                return i18n("Stopping…");
                             if (!isProcess)
-                                return i18n("Running…");
-                            return detached ? i18n("Running (started before restart, output unavailable)") : i18n("Running since %1", startedAt);
+                                return isToggle ? i18n("Running…") : i18n("Running… click to stop");
+                            return i18n("Running since %1", startedAt);
                         }
                         if (stopped)
                             return "■ " + i18n("stopped") + (code >= 0 ? " · exit " + code : "") + " · " + time;
@@ -465,7 +471,7 @@ PlasmoidItem {
                                 Layout.fillWidth: true
                                 // Process rows can show a failed ^C while still running
                                 visible: (!delegate.running || delegate.isProcess) && delegate.hasResult && delegate.output !== ""
-                                text: delegate.isProcess ? Utils.tailLines(delegate.output, 4) : delegate.output
+                                text: delegate.isToggle ? delegate.output : Utils.tailLines(delegate.output, 4)
                                 font.family: Kirigami.Theme.fixedWidthFont.family
                                 font.pointSize: Kirigami.Theme.smallFont.pointSize * 0.9
                                 wrapMode: Text.WrapAnywhere
@@ -607,7 +613,7 @@ PlasmoidItem {
                             visible: !delegate.isToggle && !delegate.isProcess
                             Layout.preferredWidth: Kirigami.Units.iconSizes.small
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                            source: "media-playback-start"
+                            source: delegate.running ? "media-playback-stop" : "media-playback-start"
                         }
                     }
                 }
