@@ -7,4 +7,9 @@ ConfigModel {
         icon: "system-run"
         source: "ConfigScripts.qml"
     }
+    ConfigCategory {
+        name: i18n("General")
+        icon: "preferences-desktop-icons"
+        source: "ConfigGeneral.qml"
+    }
 }
