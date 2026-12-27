@@ -1,5 +1,7 @@
 # Scriptpad
 
+![Scriptpad](assets/screenshot.png)
+
 KDE Plasma 6 plasmoid that lists your shell scripts in a popup. Each entry is
 a one-shot **run** button, a **toggle** switch backed by a status command, or a
 long-running **process** that a switch starts and stops with ^C. Pure QML, no
