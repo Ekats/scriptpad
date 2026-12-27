@@ -61,7 +61,7 @@ PlasmoidItem {
     }
 
     function exec(cmd, info) {
-        let source = cmd + " #sb" + (++runCounter);
+        let source = Utils.ASKPASS_PREFIX + cmd + " #sb" + (++runCounter);
         pending[source] = info;
         executor.connectSource(source);
     }

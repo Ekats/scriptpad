@@ -12,6 +12,11 @@ function parseScriptList(raw) {
     }
 }
 
+// Commands run without a terminal, so sudo cannot prompt; with SUDO_ASKPASS set
+// it asks through KDE's password dialog instead. A user's own value wins.
+var ASKPASS_PREFIX = '[ -z "$SUDO_ASKPASS" ] && command -v ksshaskpass >/dev/null 2>&1'
+    + ' && export SUDO_ASKPASS="$(command -v ksshaskpass)"\n'
+
 function shellQuote(s) {
     return "'" + s.replace(/'/g, "'\\''") + "'"
 }

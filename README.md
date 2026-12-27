@@ -48,6 +48,10 @@ the whole group; there is no escalation to SIGKILL, so a process that ignores
 ^C keeps running. A process that outlived a plasmashell restart is detected
 through the pidfile and shown as running (its output is no longer available).
 
+Commands run without a terminal. So that `sudo` can still ask for a password,
+Scriptpad sets `SUDO_ASKPASS` to `ksshaskpass` (KDE's password dialog) when it is
+installed and you haven't set `SUDO_ASKPASS` yourself.
+
 Scripts are stored as JSON in the `scripts` config key. The widget starts
 empty; use "+" to add your first script.
 
