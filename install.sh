@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -e
 
 # The plasmoid lives in the user's home and plasmashell runs as the user;

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -e
 
 # Packs package/ into scriptpad-<version>.plasmoid (a zip with metadata.json at

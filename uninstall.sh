@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -e
 
 PLASMOID_ID="com.github.ekats.scriptpad"
