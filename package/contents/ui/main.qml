@@ -236,39 +236,72 @@ PlasmoidItem {
     // (or the first when unknown). Ignored for run scripts.
     function activate(i, stateIndex) {
         let row = scriptsModel.get(i);
+        if (row.confirmPending)
+            return;
         // Run scripts start like processes so that a stuck one can be stopped
-        // with ^C by clicking it again.
-        if (row.scriptType === "process" || row.scriptType === "run") {
-            if (row.running) {
-                interrupt(i);
-            } else if (!row.checking && row.command) {
-                // Invalidate any liveness check still in flight
-                checkGen[row.sid] = (checkGen[row.sid] || 0) + 1;
-                scriptsModel.setProperty(i, "running", true);
-                scriptsModel.setProperty(i, "stopping", false);
-                scriptsModel.setProperty(i, "detached", false);
-                scriptsModel.setProperty(i, "stopped", false);
-                scriptsModel.setProperty(i, "hasResult", false);
-                scriptsModel.setProperty(i, "startedAt", Qt.formatTime(new Date(), "HH:mm:ss"));
-                exec(Utils.processStartCommand(row.sid, row.command), { sid: row.sid, kind: "run", stateIndex: -1 });
-            }
+        // with ^C by clicking it again. Stopping is never confirmed.
+        if (row.scriptType !== "toggle" && row.running) {
+            interrupt(i);
             return;
         }
+        if (!startCommand(i, stateIndex))
+            return;
+        if (row.confirm) {
+            scriptsModel.setProperty(i, "confirmPending", true);
+            scriptsModel.setProperty(i, "confirmState", stateIndex);
+            return;
+        }
+        doActivate(i, stateIndex);
+    }
+
+    function confirmRun(i) {
+        let s = scriptsModel.get(i).confirmState;
+        cancelConfirm(i);
+        doActivate(i, s);
+    }
+
+    function cancelConfirm(i) {
+        scriptsModel.setProperty(i, "confirmPending", false);
+        scriptsModel.setProperty(i, "confirmState", -1);
+    }
+
+    // Toggle state that activate(i, stateIndex) switches to
+    function targetState(row, count, stateIndex) {
+        return stateIndex >= 0 ? stateIndex : (row.activeState < 0 ? 0 : (row.activeState + 1) % count);
+    }
+
+    // The command activate() would start, or "" when nothing would run
+    function startCommand(i, stateIndex) {
+        let row = scriptsModel.get(i);
         if (row.running)
-            return;
-        let cmd;
-        let target = -1;
-        if (row.scriptType === "toggle") {
-            let states = statesOf(i);
-            if (states.length === 0)
-                return;
-            target = stateIndex >= 0 ? stateIndex : (row.activeState < 0 ? 0 : (row.activeState + 1) % states.length);
-            cmd = states[target] ? states[target].command : "";
-        } else {
-            cmd = row.command;
-        }
+            return "";
+        if (row.scriptType !== "toggle")
+            return !row.checking ? row.command : "";
+        let states = statesOf(i);
+        if (states.length === 0)
+            return "";
+        let s = states[targetState(row, states.length, stateIndex)];
+        return s ? s.command : "";
+    }
+
+    function doActivate(i, stateIndex) {
+        let row = scriptsModel.get(i);
+        let cmd = startCommand(i, stateIndex);
         if (!cmd)
             return;
+        if (row.scriptType !== "toggle") {
+            // Invalidate any liveness check still in flight
+            checkGen[row.sid] = (checkGen[row.sid] || 0) + 1;
+            scriptsModel.setProperty(i, "running", true);
+            scriptsModel.setProperty(i, "stopping", false);
+            scriptsModel.setProperty(i, "detached", false);
+            scriptsModel.setProperty(i, "stopped", false);
+            scriptsModel.setProperty(i, "hasResult", false);
+            scriptsModel.setProperty(i, "startedAt", Qt.formatTime(new Date(), "HH:mm:ss"));
+            exec(Utils.processStartCommand(row.sid, cmd), { sid: row.sid, kind: "run", stateIndex: -1 });
+            return;
+        }
+        let target = targetState(row, statesOf(i).length, stateIndex);
         scriptsModel.setProperty(i, "running", true);
         scriptsModel.setProperty(i, "runningTarget", target);
         exec(cmd, { sid: row.sid, kind: "run", stateIndex: target });
@@ -327,7 +360,10 @@ PlasmoidItem {
                 stopping: prev ? prev.stopping : false,
                 detached: prev ? prev.detached : false,
                 stopped: prev ? prev.stopped : false,
-                startedAt: prev ? prev.startedAt : ""
+                startedAt: prev ? prev.startedAt : "",
+                confirm: !!e.confirm,
+                confirmPending: false,
+                confirmState: -1
             });
         }
         // Commands may have changed, so re-resolve every toggle
@@ -342,8 +378,12 @@ PlasmoidItem {
     }
 
     onExpandedChanged: function (expanded) {
-        if (expanded)
+        if (expanded) {
             checkAllStatuses();
+            return;
+        }
+        for (let i = 0; i < scriptsModel.count; i++)
+            cancelConfirm(i);
     }
 
     Component.onCompleted: rebuild()
@@ -408,8 +448,17 @@ PlasmoidItem {
                     required property bool detached
                     required property bool stopped
                     required property string startedAt
+                    required property bool confirmPending
+                    required property int confirmState
 
                     readonly property var stateList: JSON.parse(statesJson)
+                    readonly property string confirmText: {
+                        if (!isToggle)
+                            return i18n("Run “%1”?", name);
+                        let n = stateList.length;
+                        let t = confirmState >= 0 ? confirmState : (activeState < 0 ? 0 : (activeState + 1) % Math.max(n, 1));
+                        return i18n("Switch “%1” to %2?", name, stateList[t] ? stateList[t].name : "");
+                    }
                     readonly property bool isToggle: scriptType === "toggle"
                     readonly property bool isSwitch: isToggle && stateList.length === 2
                     readonly property bool isProcess: scriptType === "process"
@@ -459,9 +508,29 @@ PlasmoidItem {
                                 text: delegate.name
                                 elide: Text.ElideRight
                             }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: delegate.confirmPending
+                                spacing: Kirigami.Units.smallSpacing
+
+                                PlasmaComponents.Label {
+                                    Layout.fillWidth: true
+                                    text: delegate.confirmText
+                                    elide: Text.ElideRight
+                                }
+                                PlasmaComponents.Button {
+                                    icon.name: "media-playback-start"
+                                    text: i18n("Run")
+                                    onClicked: root.confirmRun(delegate.index)
+                                }
+                                PlasmaComponents.Button {
+                                    text: i18n("Cancel")
+                                    onClicked: root.cancelConfirm(delegate.index)
+                                }
+                            }
                             PlasmaComponents.Label {
                                 Layout.fillWidth: true
-                                visible: delegate.running || delegate.hasResult
+                                visible: !delegate.confirmPending && (delegate.running || delegate.hasResult)
                                 font: Kirigami.Theme.smallFont
                                 elide: Text.ElideRight
                                 color: delegate.running ? Kirigami.Theme.textColor : (delegate.stopped ? Kirigami.Theme.disabledTextColor : (delegate.ok ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.negativeTextColor))
@@ -470,7 +539,7 @@ PlasmoidItem {
                             PlasmaComponents.Label {
                                 Layout.fillWidth: true
                                 // Process rows can show a failed ^C while still running
-                                visible: (!delegate.running || delegate.isProcess) && delegate.hasResult && delegate.output !== ""
+                                visible: !delegate.confirmPending && (!delegate.running || delegate.isProcess) && delegate.hasResult && delegate.output !== ""
                                 text: delegate.isToggle ? delegate.output : Utils.tailLines(delegate.output, 4)
                                 font.family: Kirigami.Theme.fixedWidthFont.family
                                 font.pointSize: Kirigami.Theme.smallFont.pointSize * 0.9
@@ -501,7 +570,7 @@ PlasmoidItem {
                             }
                             PlasmaComponents.Switch {
                                 checked: delegate.activeState === 1
-                                enabled: !delegate.running && delegate.activeState >= 0
+                                enabled: !delegate.running && delegate.activeState >= 0 && !delegate.confirmPending
                                 onToggled: {
                                     root.activate(delegate.index, -1);
                                     checked = Qt.binding(function () {
@@ -523,7 +592,7 @@ PlasmoidItem {
                             }
                             PlasmaComponents.Switch {
                                 checked: delegate.running
-                                enabled: !delegate.checking
+                                enabled: !delegate.checking && !delegate.confirmPending
                                 onToggled: {
                                     root.activate(delegate.index, -1);
                                     checked = Qt.binding(function () {
@@ -601,7 +670,7 @@ PlasmoidItem {
                                     // Clicking a node runs that state directly
                                     MouseArea {
                                         anchors.fill: parent
-                                        enabled: !delegate.running
+                                        enabled: !delegate.running && !delegate.confirmPending
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: root.activate(delegate.index, node.index)
                                     }

@@ -214,6 +214,15 @@ KCM.SimpleKCM {
                                 }
                             }
 
+                            QQC2.CheckBox {
+                                text: i18n("Ask before running")
+                                checked: !!card.modelData.confirm
+                                onToggled: {
+                                    configRoot.scriptList[card.index].confirm = checked;
+                                    configRoot.saveList();
+                                }
+                            }
+
                             // Run / Process
                             QQC2.Label {
                                 visible: !card.isToggle
