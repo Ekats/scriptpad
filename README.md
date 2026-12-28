@@ -2,13 +2,13 @@
 
 ![Scriptpad](assets/screenshot.png)
 
-A KDE Plasma 6 widget that keeps your scripts one click away in the panel. You see
-whether each one worked, its exit code and its output.
+Scriptpad is a Plasma 6 panel widget that lists shell commands in a popup.
+Clicking one runs it and shows the exit code and output.
 
-- **Run**: a button for one-off commands
-- **Toggle**: a switch for things that are on or off (a service, a VPN), with
-  their current state shown. It can have more than two states.
-- **Process**: a switch that starts a long-running command, and stops it with Ctrl+C
+- **Run**: runs a command once. Clicking it while it's running stops it.
+- **Toggle**: a switch for something that is on or off, like a service. It shows
+  the real current state.
+- **Process**: starts a long-running command. Switching it off sends Ctrl+C.
 
 ## Install
 
@@ -36,20 +36,27 @@ Build from source:
 
 ## Usage
 
-Click **+** to add a script. A toggle has **Turn on**, **Turn off**, and
-**It's on when…** (pick a service, program, port, file, or write your own check).
-For example, a Bluetooth toggle:
+Click **+** to add a script.
+
+A toggle has **Turn on**, **Turn off**, and **It's on when**: a service is
+running, a program is running, a port is open, a file exists, or your own command
+(on when it succeeds). Scriptpad checks it when you open the popup and a few
+seconds after you switch. For example, a Bluetooth toggle:
 
 - Turn on: `sudo systemctl start bluetooth`
 - Turn off: `sudo systemctl stop bluetooth`
 - It's on when: a service is running, `bluetooth`
 
-**Add state (advanced)** turns a toggle into a chain of three or more states, each
-with its own command and status check.
+For more than two states, use **Add state** in the settings.
+
+A process keeps running in the background, even with the popup closed, until you
+switch it off. Its output appears once it has stopped.
 
 Tips:
 
 - `sudo` asks for your password in a dialog (needs `ksshaskpass`).
+- Writing your own check? Test it in a terminal: `mycheck; echo $?` should print
+  0 only when it's on.
 - "command not found"? Use the full path, e.g. `~/.local/bin/tool`.
 - Commands that wait for input will hang, so pass `--yes`-style flags instead.
   Click a stuck script again to stop it.
