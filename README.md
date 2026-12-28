@@ -20,8 +20,18 @@ From source (as your normal user, not with sudo):
 git clone https://github.com/Ekats/scriptpad.git && cd scriptpad && ./install.sh
 ```
 
-Requires Plasma 6. Process scripts also need `setsid` and coreutils 9+, which
-current distros have. Install `ksshaskpass` if your scripts use `sudo`.
+## Dependencies
+
+Runtime:
+
+- KDE Plasma 6 with `plasma5support`
+- `setsid` (util-linux) and coreutils 9+, for run and process scripts
+- Optional: `ksshaskpass`, so `sudo` in a script can ask for your password
+
+Build from source:
+
+- `kpackagetool6`, used by `install.sh`
+- `zip`, used by `build.sh` to make a `.plasmoid`
 
 ## Usage
 
