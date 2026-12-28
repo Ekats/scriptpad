@@ -753,7 +753,12 @@ PlasmoidItem {
                 visible: scriptsModel.count === 0
                 text: i18n("No scripts")
                 iconName: "system-run"
-                helpfulAction: Plasmoid.internalAction("configure")
+                // internalAction() is a QAction, which helpfulAction can't take
+                helpfulAction: Kirigami.Action {
+                    icon.name: "list-add"
+                    text: i18n("Add script…")
+                    onTriggered: Plasmoid.internalAction("configure").trigger()
+                }
             }
         }
     }

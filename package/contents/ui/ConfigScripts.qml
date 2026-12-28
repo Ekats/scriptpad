@@ -15,15 +15,18 @@ KCM.SimpleKCM {
     property var scriptList: []
 
     Component.onCompleted: {
-        scriptList = Utils.parseScriptList(cfg_scripts);
-        let before = JSON.stringify(scriptList);
+        // Normalize before assigning: the Repeater reads scriptList once, and
+        // in-place edits afterwards never reach the cards.
+        let list = Utils.parseScriptList(cfg_scripts);
+        let before = JSON.stringify(list);
         // Entries without ids cannot keep runtime state across edits.
-        for (let i = 0; i < scriptList.length; i++) {
-            if (!scriptList[i].id)
-                scriptList[i].id = nextId();
-            Utils.normalizeToggle(scriptList[i]);
+        for (let i = 0; i < list.length; i++) {
+            if (!list[i].id)
+                list[i].id = nextId(list);
+            Utils.normalizeToggle(list[i]);
         }
-        if (JSON.stringify(scriptList) !== before)
+        scriptList = list;
+        if (JSON.stringify(list) !== before)
             saveList();
     }
 
@@ -75,10 +78,11 @@ KCM.SimpleKCM {
         saveList();
     }
 
-    function nextId() {
+    function nextId(list) {
+        list = list || scriptList;
         let max = 0;
-        for (let i = 0; i < scriptList.length; i++) {
-            let n = parseInt(scriptList[i].id, 10);
+        for (let i = 0; i < list.length; i++) {
+            let n = parseInt(list[i].id, 10);
             if (!isNaN(n) && n > max)
                 max = n;
         }
