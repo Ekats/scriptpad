@@ -85,16 +85,22 @@ function checkFromCommand(cmd) {
     return { kind: "custom", value: cmd, user: false }
 }
 
+// Array.isArray is false for lists that reach QML delegates through
+// modelData (they arrive as converted sequences), so check the shape instead
+function isList(x) {
+    return !!x && typeof x === "object" && typeof x.length === "number"
+}
+
 // A simple toggle: exactly two states (Off, On) and a toggle-level check
 function isSimpleToggle(entry) {
-    return !!entry && entry.type === "toggle" && Array.isArray(entry.states)
+    return !!entry && entry.type === "toggle" && isList(entry.states)
         && entry.states.length === 2 && !!entry.check && typeof entry.check === "object"
 }
 
 // Upgrades old two-state toggles to the simple form where that loses nothing.
 // Mutates and returns entry.
 function normalizeToggle(entry) {
-    if (!entry || entry.type !== "toggle" || !Array.isArray(entry.states) || entry.states.length !== 2)
+    if (!entry || entry.type !== "toggle" || !isList(entry.states) || entry.states.length !== 2)
         return entry
     let off = entry.states[0] || {}, on = entry.states[1] || {}
     let offStatus = String(off.statusCommand || ""), onStatus = String(on.statusCommand || "")
