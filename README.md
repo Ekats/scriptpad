@@ -47,7 +47,9 @@ seconds after you switch. For example, a Bluetooth toggle:
 - Turn off: `sudo systemctl stop bluetooth`
 - It's on when: a service is running, `bluetooth`
 
-For more than two states, use **Add state** in the settings.
+For more than two states, use **Add state** in the settings. Each state then has
+its own command and its own check, and Scriptpad shows the first state whose check
+succeeds.
 
 A process keeps running in the background, even with the popup closed, until you
 switch it off. Its output appears once it has stopped.
