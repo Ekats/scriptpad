@@ -16,16 +16,53 @@ KCM.SimpleKCM {
 
     Component.onCompleted: {
         scriptList = Utils.parseScriptList(cfg_scripts);
+        let before = JSON.stringify(scriptList);
         // Entries without ids cannot keep runtime state across edits.
-        let missing = false;
         for (let i = 0; i < scriptList.length; i++) {
-            if (!scriptList[i].id) {
+            if (!scriptList[i].id)
                 scriptList[i].id = nextId();
-                missing = true;
-            }
+            Utils.normalizeToggle(scriptList[i]);
         }
-        if (missing)
+        if (JSON.stringify(scriptList) !== before)
             saveList();
+    }
+
+    readonly property var checkKinds: ["service", "program", "port", "file", "custom"]
+    readonly property var checkKindNames: [i18n("a service is running"), i18n("a program is running"), i18n("a port is open"), i18n("a file exists"), i18n("custom command")]
+    readonly property var checkLabels: [i18n("Service name:"), i18n("Program name:"), i18n("Port:"), i18n("File:"), i18n("Command that succeeds when it's on:")]
+    readonly property var checkPlaceholders: [i18n("e.g. bluetooth"), i18n("e.g. firefox"), i18n("e.g. 8000"), i18n("e.g. ~/.vpn-up"), i18n("e.g. ping -c1 -W1 10.0.0.1")]
+
+    function browse(field, apply) {
+        fileDialog.targetField = field;
+        fileDialog.targetApply = apply;
+        fileDialog.open();
+    }
+
+    // Set a simple toggle's Turn on command. Pre-fills the check when it is
+    // empty or still the earlier guess; returns true when the check changed.
+    function setOnCommand(index, text) {
+        let entry = scriptList[index];
+        let on = entry.states[1];
+        let wasAuto = Utils.isAutoCheck(entry.check, Utils.inferCheck(on.command));
+        on.command = text;
+        if (!wasAuto)
+            return false;
+        entry.check = Utils.inferCheck(text) || { kind: "custom", value: "", user: false };
+        return true;
+    }
+
+    // Simple toggle -> three states, keeping what the check meant
+    function toAdvanced(index) {
+        let list = scriptList.slice();
+        let entry = list[index];
+        let cmd = Utils.checkCommand(entry.check);
+        entry.states = [
+            { name: "Off", command: entry.states[0].command || "", statusCommand: cmd ? "! " + cmd : "" },
+            { name: "On", command: entry.states[1].command || "", statusCommand: cmd },
+            { name: "State 3", command: "", statusCommand: "" }
+        ];
+        delete entry.check;
+        commitList(list);
     }
 
     function saveList() {
@@ -72,14 +109,19 @@ KCM.SimpleKCM {
         let list = scriptList.slice();
         let entry = list[index];
         if (type === "toggle" && entry.type !== "toggle") {
+            let on = entry.command || "";
             entry.states = [
-                { name: "State 1", command: entry.command || "", statusCommand: "" },
-                { name: "State 2", command: "", statusCommand: "" }
+                { name: "Off", command: "" },
+                { name: "On", command: on }
             ];
+            entry.check = Utils.inferCheck(on) || { kind: "custom", value: "", user: false };
             delete entry.command;
         } else if (type !== "toggle" && entry.type === "toggle") {
-            entry.command = (entry.states && entry.states[0] && entry.states[0].command) || "";
+            let s = entry.states || [];
+            let src = Utils.isSimpleToggle(entry) ? s[1] : s[0];
+            entry.command = (src && src.command) || "";
             delete entry.states;
+            delete entry.check;
         }
         entry.type = type;
         commitList(list);
@@ -91,6 +133,7 @@ KCM.SimpleKCM {
         let states = (list[index].states || []).slice();
         fn(states);
         list[index].states = states;
+        Utils.normalizeToggle(list[index]);
         commitList(list);
     }
 
@@ -138,13 +181,15 @@ KCM.SimpleKCM {
         }
     }
 
-    Kirigami.FormLayout {
+    ColumnLayout {
         anchors.left: parent.left
         anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: Kirigami.Units.largeSpacing
+        spacing: Kirigami.Units.largeSpacing
 
-        Kirigami.Separator {
-            Kirigami.FormData.isSection: true
-            Kirigami.FormData.label: i18n("Scripts")
+        Kirigami.Heading {
+            text: i18n("Scripts")
         }
 
         ColumnLayout {
@@ -161,6 +206,30 @@ KCM.SimpleKCM {
                     required property int index
 
                     readonly property bool isToggle: modelData.type === "toggle"
+                    readonly property bool isSimple: Utils.isSimpleToggle(modelData)
+                    readonly property bool isAdvanced: isToggle && !isSimple
+
+                    // Simple toggle's "It's on when…" check, mirrored for the UI
+                    property string checkKind: (modelData.check && modelData.check.kind) || "custom"
+                    property string checkValue: (modelData.check && modelData.check.value) || ""
+                    property bool checkUser: !!(modelData.check && modelData.check.user)
+                    readonly property int kindIndex: Math.max(0, configRoot.checkKinds.indexOf(checkKind))
+                    readonly property string checkCmd: Utils.checkCommand({ kind: checkKind, value: checkValue, user: checkUser })
+
+                    function setCheck(kind, value, user) {
+                        checkKind = kind;
+                        checkValue = value;
+                        checkUser = user;
+                        configRoot.scriptList[index].check = { kind: kind, value: value, user: user };
+                        configRoot.saveList();
+                    }
+
+                    function syncCheck() {
+                        let c = configRoot.scriptList[index].check;
+                        checkKind = c.kind;
+                        checkValue = c.value;
+                        checkUser = !!c.user;
+                    }
 
                     Layout.fillWidth: true
 
@@ -228,48 +297,130 @@ KCM.SimpleKCM {
                                 visible: !card.isToggle
                                 text: i18n("Command:")
                             }
-                            RowLayout {
+                            CommandRow {
                                 visible: !card.isToggle
-                                Layout.fillWidth: true
-
-                                QQC2.TextArea {
-                                    id: commandField
-                                    Layout.fillWidth: true
-                                    text: card.modelData.command || ""
-                                    placeholderText: i18n("e.g. ~/bin/backup.sh --quick")
-                                    font.family: "Monospace"
-                                    wrapMode: TextEdit.Wrap
-                                    onTextEdited: {
-                                        configRoot.scriptList[card.index].command = text;
-                                        configRoot.saveList();
-                                    }
+                                text: card.modelData.command || ""
+                                placeholder: i18n("e.g. ~/bin/backup.sh --quick")
+                                onEdited: function (t) {
+                                    configRoot.scriptList[card.index].command = t;
+                                    configRoot.saveList();
                                 }
-                                QQC2.Button {
-                                    Layout.alignment: Qt.AlignTop
-                                    text: i18n("Browse…")
-                                    icon.name: "document-open"
-                                    onClicked: {
-                                        fileDialog.targetField = commandField;
-                                        fileDialog.targetApply = function (t) {
-                                            configRoot.scriptList[card.index].command = t;
-                                        };
-                                        fileDialog.open();
-                                    }
+                                onBrowseRequested: function (field) {
+                                    configRoot.browse(field, function (t) {
+                                        configRoot.scriptList[card.index].command = t;
+                                    });
                                 }
                             }
 
-                            // Toggle: chain of states
+                            // Simple toggle
+                            ColumnLayout {
+                                visible: card.isSimple
+                                Layout.fillWidth: true
+                                spacing: 0
+
+                                QQC2.Label {
+                                    text: i18n("Turn on:")
+                                }
+                                CommandRow {
+                                    text: card.isSimple ? (card.modelData.states[1].command || "") : ""
+                                    placeholder: i18n("e.g. sudo systemctl start bluetooth")
+                                    onEdited: function (t) {
+                                        if (configRoot.setOnCommand(card.index, t))
+                                            card.syncCheck();
+                                        configRoot.saveList();
+                                    }
+                                    onBrowseRequested: function (field) {
+                                        configRoot.browse(field, function (t) {
+                                            if (configRoot.setOnCommand(card.index, t))
+                                                card.syncCheck();
+                                        });
+                                    }
+                                }
+
+                                QQC2.Label {
+                                    text: i18n("Turn off:")
+                                }
+                                CommandRow {
+                                    text: card.isSimple ? (card.modelData.states[0].command || "") : ""
+                                    placeholder: i18n("e.g. sudo systemctl stop bluetooth")
+                                    onEdited: function (t) {
+                                        configRoot.scriptList[card.index].states[0].command = t;
+                                        configRoot.saveList();
+                                    }
+                                    onBrowseRequested: function (field) {
+                                        configRoot.browse(field, function (t) {
+                                            configRoot.scriptList[card.index].states[0].command = t;
+                                        });
+                                    }
+                                }
+
+                                QQC2.Label {
+                                    text: i18n("It's on when:")
+                                }
+                                QQC2.ComboBox {
+                                    model: configRoot.checkKindNames
+                                    currentIndex: card.kindIndex
+                                    onActivated: function (i) {
+                                        let kind = configRoot.checkKinds[i];
+                                        card.setCheck(kind, "", kind === "service" && card.checkUser);
+                                        currentIndex = Qt.binding(function () {
+                                            return card.kindIndex;
+                                        });
+                                    }
+                                }
+                                QQC2.Label {
+                                    text: configRoot.checkLabels[card.kindIndex]
+                                }
+                                QQC2.TextField {
+                                    visible: card.checkKind !== "custom"
+                                    Layout.fillWidth: true
+                                    text: card.checkValue
+                                    placeholderText: configRoot.checkPlaceholders[card.kindIndex]
+                                    onTextEdited: card.setCheck(card.checkKind, text, card.checkUser)
+                                }
+                                QQC2.CheckBox {
+                                    visible: card.checkKind === "service"
+                                    text: i18n("User service (systemctl --user)")
+                                    checked: card.checkUser
+                                    onToggled: card.setCheck(card.checkKind, card.checkValue, checked)
+                                }
+                                CommandRow {
+                                    visible: card.checkKind === "custom"
+                                    browse: false
+                                    text: card.checkValue
+                                    placeholder: configRoot.checkPlaceholders[4]
+                                    onEdited: function (t) {
+                                        card.setCheck("custom", t, false);
+                                    }
+                                }
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                    font: Kirigami.Theme.smallFont
+                                    color: Kirigami.Theme.disabledTextColor
+                                    text: card.checkCmd ? i18n("Runs: %1", card.checkCmd) : i18n("Not checked: the switch shows the last state you picked")
+                                }
+
+                                QQC2.Button {
+                                    Layout.alignment: Qt.AlignLeft
+                                    text: i18n("Add state (advanced)")
+                                    icon.name: "list-add"
+                                    onClicked: configRoot.toAdvanced(card.index)
+                                }
+                            }
+
+                            // Advanced toggle: chain of states
                             QQC2.Label {
-                                visible: card.isToggle
+                                visible: card.isAdvanced
                                 text: i18n("States:")
                             }
                             ColumnLayout {
-                                visible: card.isToggle
+                                visible: card.isAdvanced
                                 Layout.fillWidth: true
                                 spacing: 0
 
                                 Repeater {
-                                    model: card.isToggle ? (card.modelData.states || []) : []
+                                    model: card.isAdvanced ? (card.modelData.states || []) : []
 
                                     RowLayout {
                                         id: st
@@ -344,40 +495,26 @@ KCM.SimpleKCM {
                                                 }
                                             }
 
-                                            RowLayout {
-                                                Layout.fillWidth: true
-
-                                                QQC2.TextField {
-                                                    id: stateCommandField
-                                                    Layout.fillWidth: true
-                                                    text: st.modelData.command || ""
-                                                    placeholderText: i18n("Command to switch to this state")
-                                                    font.family: "Monospace"
-                                                    onTextEdited: {
-                                                        configRoot.scriptList[card.index].states[st.index].command = text;
-                                                        configRoot.saveList();
-                                                    }
+                                            CommandRow {
+                                                text: st.modelData.command || ""
+                                                placeholder: i18n("Command to switch to this state")
+                                                onEdited: function (t) {
+                                                    configRoot.scriptList[card.index].states[st.index].command = t;
+                                                    configRoot.saveList();
                                                 }
-                                                QQC2.Button {
-                                                    text: i18n("Browse…")
-                                                    icon.name: "document-open"
-                                                    onClicked: {
-                                                        fileDialog.targetField = stateCommandField;
-                                                        fileDialog.targetApply = function (t) {
-                                                            configRoot.scriptList[card.index].states[st.index].command = t;
-                                                        };
-                                                        fileDialog.open();
-                                                    }
+                                                onBrowseRequested: function (field) {
+                                                    configRoot.browse(field, function (t) {
+                                                        configRoot.scriptList[card.index].states[st.index].command = t;
+                                                    });
                                                 }
                                             }
 
-                                            QQC2.TextField {
-                                                Layout.fillWidth: true
+                                            CommandRow {
+                                                browse: false
                                                 text: st.modelData.statusCommand || ""
-                                                placeholderText: i18n("optional: exit 0 = this state is active")
-                                                font.family: "Monospace"
-                                                onTextEdited: {
-                                                    configRoot.scriptList[card.index].states[st.index].statusCommand = text;
+                                                placeholder: i18n("optional: exit 0 = this state is active")
+                                                onEdited: function (t) {
+                                                    configRoot.scriptList[card.index].states[st.index].statusCommand = t;
                                                     configRoot.saveList();
                                                 }
                                             }

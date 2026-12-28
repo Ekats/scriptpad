@@ -26,6 +26,7 @@ Runtime:
 
 - KDE Plasma 6 with `plasma5support`
 - `setsid` (util-linux) and coreutils 9+, for run and process scripts
+- `pgrep` (procps) and `ss` (iproute2), used by the toggle checks
 - Optional: `ksshaskpass`, so `sudo` in a script can ask for your password
 
 Build from source:
@@ -35,13 +36,16 @@ Build from source:
 
 ## Usage
 
-Click **+** to add a script. A toggle's states each have a command and an optional
-status check, a command that succeeds when that state is active. For example:
+Click **+** to add a script. A toggle has **Turn on**, **Turn off**, and
+**It's on when…** (pick a service, program, port, file, or write your own check).
+For example, a Bluetooth toggle:
 
-| State | Command | Status check |
-|-------|---------|--------------|
-| Off | `systemctl --user stop myservice` | `! systemctl --user is-active --quiet myservice` |
-| On | `systemctl --user start myservice` | `systemctl --user is-active --quiet myservice` |
+- Turn on: `sudo systemctl start bluetooth`
+- Turn off: `sudo systemctl stop bluetooth`
+- It's on when: a service is running, `bluetooth`
+
+**Add state (advanced)** turns a toggle into a chain of three or more states, each
+with its own command and status check.
 
 Tips:
 

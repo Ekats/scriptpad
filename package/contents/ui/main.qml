@@ -17,6 +17,8 @@ PlasmoidItem {
     property var checkGen: ({})
     // sid -> { left, matches: { stateIndex: bool } } for the sweep in flight
     property var checkAcc: ({})
+    // sid -> timestamps (ms) of the follow-up status checks still to run
+    property var recheckDue: ({})
 
     preferredRepresentation: compactRepresentation
 
@@ -109,18 +111,65 @@ PlasmoidItem {
             if (exitCode === 0)
                 scriptsModel.setProperty(i, "lastRunIndex", info.stateIndex);
             checkStatus(i);
+            scheduleRechecks(info.sid);
+        }
+    }
+
+    // Slow starts: look again 2 s and 5 s after a switch command finished
+    function scheduleRechecks(sid) {
+        let now = Date.now();
+        recheckDue[sid] = [now + 2000, now + 5000];
+        recheckTimer.start();
+    }
+
+    function cancelRechecks(sid) {
+        delete recheckDue[sid];
+    }
+
+    Timer {
+        id: recheckTimer
+        interval: 250
+        repeat: true
+        onTriggered: {
+            let now = Date.now();
+            let more = false;
+            for (let sid in root.recheckDue) {
+                let left = root.recheckDue[sid].filter(function (t) {
+                    return t > now;
+                });
+                if (left.length === root.recheckDue[sid].length) {
+                    more = true;
+                    continue;
+                }
+                if (left.length > 0) {
+                    root.recheckDue[sid] = left;
+                    more = true;
+                } else {
+                    delete root.recheckDue[sid];
+                }
+                let i = root.indexOfId(sid);
+                if (i >= 0)
+                    root.checkStatus(i, true);
+            }
+            if (!more)
+                stop();
         }
     }
 
     function handleStatus(info, exitCode) {
         if (checkGen[info.sid] !== info.gen)
             return;
+        let i = indexOfId(info.sid);
+        if (i < 0)
+            return;
+        if (scriptsModel.get(i).checkCmd) {
+            scriptsModel.setProperty(i, "activeState", exitCode === 0 ? 1 : 0);
+            scriptsModel.setProperty(i, "checking", false);
+            return;
+        }
         let acc = checkAcc[info.sid];
         acc.matches[info.stateIndex] = exitCode === 0;
         if (--acc.left > 0)
-            return;
-        let i = indexOfId(info.sid);
-        if (i < 0)
             return;
         let found = -1;
         for (let s = 0; s < statesOf(i).length; s++) {
@@ -135,13 +184,20 @@ PlasmoidItem {
 
     // Run every state's statusCommand concurrently; the first state (in list
     // order) whose check exits 0 becomes the active one.
-    function checkStatus(i) {
+    // A simple toggle runs its one "It's on when" check instead. quiet: don't
+    // dim the row (follow-up rechecks).
+    function checkStatus(i, quiet) {
         let row = scriptsModel.get(i);
         if (row.scriptType !== "toggle")
             return;
         let sid = row.sid;
         let gen = (checkGen[sid] || 0) + 1;
         checkGen[sid] = gen;
+        if (row.checkCmd) {
+            scriptsModel.setProperty(i, "checking", !quiet);
+            exec(row.checkCmd, { sid: sid, kind: "status", stateIndex: 1, gen: gen });
+            return;
+        }
         let states = statesOf(i);
         let withCheck = [];
         for (let s = 0; s < states.length; s++) {
@@ -154,7 +210,7 @@ PlasmoidItem {
             return;
         }
         checkAcc[sid] = { left: withCheck.length, matches: {} };
-        scriptsModel.setProperty(i, "checking", true);
+        scriptsModel.setProperty(i, "checking", !quiet);
         for (let k = 0; k < withCheck.length; k++)
             exec(states[withCheck[k]].statusCommand, { sid: sid, kind: "status", stateIndex: withCheck[k], gen: gen });
     }
@@ -302,6 +358,7 @@ PlasmoidItem {
             return;
         }
         let target = targetState(row, statesOf(i).length, stateIndex);
+        cancelRechecks(row.sid);
         scriptsModel.setProperty(i, "running", true);
         scriptsModel.setProperty(i, "runningTarget", target);
         exec(cmd, { sid: row.sid, kind: "run", stateIndex: target });
@@ -331,8 +388,9 @@ PlasmoidItem {
         }
         let list = Utils.parseScriptList(Plasmoid.configuration.scripts);
         scriptsModel.clear();
+        recheckDue = {};
         for (let i = 0; i < list.length; i++) {
-            let e = list[i];
+            let e = Utils.normalizeToggle(list[i]);
             let isToggle = e.type === "toggle";
             let states = isToggle ? cleanStates(e.states) : [];
             let prev = old[String(e.id !== undefined ? e.id : i + 1)];
@@ -347,6 +405,7 @@ PlasmoidItem {
                 scriptType: isToggle ? "toggle" : (e.type === "process" ? "process" : "run"),
                 command: e.command || "",
                 statesJson: JSON.stringify(states),
+                checkCmd: Utils.isSimpleToggle(e) ? Utils.checkCommand(e.check) : "",
                 running: prev ? prev.running : false,
                 runningTarget: prev ? prev.runningTarget : -1,
                 activeState: prev ? clamp(prev.activeState) : -1,

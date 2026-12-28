@@ -21,6 +21,98 @@ function shellQuote(s) {
     return "'" + s.replace(/'/g, "'\\''") + "'"
 }
 
+// Shell command for a simple toggle's "It's on when…" check (exit 0 = on),
+// or "" when the check is empty or invalid.
+function checkCommand(check) {
+    if (!check || typeof check.value !== "string" || check.value.trim() === "")
+        return ""
+    let value = check.value.trim()
+    switch (check.kind) {
+    case "service":
+        return "systemctl " + (check.user ? "--user " : "") + "is-active --quiet " + shellQuote(value)
+    case "program":
+        // The kernel truncates process names to 15 characters, and pgrep -x
+        // with a longer pattern never matches
+        return "pgrep -x " + shellQuote(value.slice(0, 15))
+    case "port":
+        return /^\d{1,5}$/.test(value) ? "ss -Hltn 'sport = :" + value + "' | grep -q ." : ""
+    case "file":
+        if (value.indexOf("~/") === 0) {
+            let rest = value.slice(2)
+            return rest === "" ? "" : 'test -e "$HOME"/' + shellQuote(rest)
+        }
+        return "test -e " + shellQuote(value)
+    case "custom":
+        return check.value
+    }
+    return ""
+}
+
+// Best-guess check for a "Turn on" command, or null
+function inferCheck(onCommand) {
+    let cmd = String(onCommand || "")
+    let m = /^\s*(sudo\s+)?systemctl\s+(--user\s+)?(start|restart)\s+([\w@.:-]+)\s*$/.exec(cmd)
+    if (m)
+        return { kind: "service", value: m[4].replace(/\.service$/, ""), user: !!m[2] }
+    cmd = cmd.trim().replace(/\s*&$/, "")
+    if (cmd === "" || /[&|;\n]/.test(cmd))
+        return null
+    let word = cmd.split(/\s+/)[0]
+    if (/^(sudo|cd|env|sh|bash)$/.test(word) || word.indexOf("=") >= 0)
+        return null
+    let name = word.split("/").pop()
+    return name ? { kind: "program", value: name, user: false } : null
+}
+
+// True when check is empty, or is what inferCheck produced (so not user-set)
+function isAutoCheck(check, inferred) {
+    if (!check || !check.value)
+        return !check || !check.kind || check.kind === "custom"
+    return !!inferred && check.kind === inferred.kind && check.value === inferred.value
+        && !!check.user === !!inferred.user
+}
+
+// Turns an existing check command back into a guided check where it is one
+// of the generated forms, so migrated toggles show up as e.g. "a service is
+// running" instead of a custom command
+function checkFromCommand(cmd) {
+    let m = /^systemctl\s+(--user\s+)?is-active\s+--quiet\s+([\w@.:-]+)$/.exec(cmd)
+    if (m)
+        return { kind: "service", value: m[2].replace(/\.service$/, ""), user: !!m[1] }
+    m = /^pgrep\s+-x\s+([\w.+-]+)$/.exec(cmd)
+    if (m)
+        return { kind: "program", value: m[1], user: false }
+    return { kind: "custom", value: cmd, user: false }
+}
+
+// A simple toggle: exactly two states (Off, On) and a toggle-level check
+function isSimpleToggle(entry) {
+    return !!entry && entry.type === "toggle" && Array.isArray(entry.states)
+        && entry.states.length === 2 && !!entry.check && typeof entry.check === "object"
+}
+
+// Upgrades old two-state toggles to the simple form where that loses nothing.
+// Mutates and returns entry.
+function normalizeToggle(entry) {
+    if (!entry || entry.type !== "toggle" || !Array.isArray(entry.states) || entry.states.length !== 2)
+        return entry
+    let off = entry.states[0] || {}, on = entry.states[1] || {}
+    let offStatus = String(off.statusCommand || ""), onStatus = String(on.statusCommand || "")
+    if (!entry.check) {
+        if (onStatus.trim() !== "" && offStatus.trim() === "! " + onStatus.trim())
+            entry.check = checkFromCommand(onStatus.trim())
+        else if (offStatus.trim() === "" && onStatus.trim() === "")
+            entry.check = inferCheck(on.command) || { kind: "custom", value: "", user: false }
+        else
+            return entry
+    }
+    entry.states = [
+        { name: "Off", command: String(off.command || "") },
+        { name: "On", command: String(on.command || "") }
+    ]
+    return entry
+}
+
 // Shell expression (double-quoted) for a process script's pidfile
 function pidFile(id) {
     return '"' + RUN_DIR + '/' + safeId(id) + '.pid"'
